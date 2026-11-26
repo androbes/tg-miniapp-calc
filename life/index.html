@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <title>Чек-ин</title>
+<script>window.START_HASH = location.hash;</script>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
 :root{--bg:var(--tg-theme-bg-color,#fff);--fg:var(--tg-theme-text-color,#111);--hint:var(--tg-theme-hint-color,#8a8f98);--card:var(--tg-theme-secondary-bg-color,#f1f2f4);--acc:var(--tg-theme-button-color,#2a8bf2);--acc-fg:var(--tg-theme-button-text-color,#fff);--bad:#e5534b}
@@ -53,7 +54,6 @@ input:focus,textarea:focus{box-shadow:0 0 0 2px var(--acc)}
 <div class="tabs"><button data-t="m">Утро</button><button data-t="e">Вечер</button><button data-t="w">Неделя</button></div>
 <main id="view"></main>
 <button id="save">Сохранить</button>
-<p class="demo" id="demo" hidden>Пример данных. Открой приложение кнопкой в чате с ботом.</p>
 <script>
 {
 const tg = window.Telegram && Telegram.WebApp;
@@ -66,20 +66,23 @@ const WS = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
 const day = (iso) => { const d = new Date(iso + 'T12:00'); return WD[d.getDay()] + ', ' + d.getDate() + ' ' + MON[d.getMonth()]; };
 const hap = () => { try { tg.HapticFeedback.selectionChanged(); } catch (_) {} };
 
-// The bot puts the current state into the URL hash as base64url JSON; the hash never reaches the server.
+// The bot puts the current state into the URL hash as s=<base64url JSON>; the hash never reaches the server.
+// Telegram adds its own tgWebApp* parameters to the same hash, so read ours as one parameter among them.
 function readState() {
-  try {
-    const b = location.hash.slice(1).replace(/-/g, '+').replace(/_/g, '/');
-    const bytes = Uint8Array.from(atob(b + '='.repeat((4 - b.length % 4) % 4)), (c) => c.charCodeAt(0));
-    return JSON.parse(new TextDecoder().decode(bytes));
-  } catch (_) { return null; }
+  for (const h of [window.START_HASH, location.hash]) {
+    try {
+      const b = new URLSearchParams((h || '').slice(1)).get('s').replace(/-/g, '+').replace(/_/g, '/');
+      const bytes = Uint8Array.from(atob(b + '='.repeat((4 - b.length % 4) % 4)), (c) => c.charCodeAt(0));
+      return JSON.parse(new TextDecoder().decode(bytes));
+    } catch (_) {}
+  }
+  return null;
 }
-const S = readState() || {
-  demo: 1, tab: 'm', t: '2026-11-27', ed: '2026-11-27', s: 3, w: { v: 1, p: 2, h: 6 }, tg: { v: 3, p: 3, h: 14 },
-  days: [['2026-11-21', 1, 6, 5], ['2026-11-22', 0, 5, 6], ['2026-11-23', 1, 7, 7], ['2026-11-24', 1, 8, 6], ['2026-11-25', 1, 7, 8], ['2026-11-26', null, null, null], ['2026-11-27', 1, 7, null]],
-  m: {}, e: {}, main: 'Выбрать тему гайда',
-};
-$('#demo').hidden = !S.demo;
+const S = readState();
+if (!S) {
+  document.body.innerHTML = '<p class="demo" style="margin-top:40vh">Открой приложение кнопкой «Утро», «Вечер» или «Неделя» в чате с ботом.</p>';
+  throw new Error('no state');
+}
 
 const m = Object.assign({ plan: '' }, S.m);
 const e = Object.assign({ v: 0, p: 0, h: 0, note: '' }, S.e);
@@ -99,7 +102,7 @@ function morning() {
     + '<div class="q">Лёг вчера до 00:30?</div>' + seg('b', m, [[1, 'Да'], [0, 'Нет']])
     + '<div class="q">Энергия</div>' + chips('e', m)
     + '<div class="q">План: главная задача первой строкой, ниже 2–3 второстепенные</div>'
-    + '<textarea id="plan" maxlength="1200" placeholder="Выбрать тему гайда&#10;Хвост по ОС&#10;Зал">' + esc(m.plan) + '</textarea>';
+    + '<textarea id="plan" maxlength="1200" placeholder="Главная задача&#10;Второстепенная&#10;Второстепенная">' + esc(m.plan) + '</textarea>';
 }
 
 function evening() {
