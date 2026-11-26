@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<title>Чек-ин</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root{--bg:var(--tg-theme-bg-color,#fff);--fg:var(--tg-theme-text-color,#111);--hint:var(--tg-theme-hint-color,#8a8f98);--card:var(--tg-theme-secondary-bg-color,#f1f2f4);--acc:var(--tg-theme-button-color,#2a8bf2);--acc-fg:var(--tg-theme-button-text-color,#fff);--bad:#e5534b}
+@media(prefers-color-scheme:dark){:root{--bg:var(--tg-theme-bg-color,#17191d);--fg:var(--tg-theme-text-color,#f2f3f5);--card:var(--tg-theme-secondary-bg-color,#24272d)}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;min-width:0}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.4 system-ui,-apple-system,sans-serif;padding:14px 16px max(24px,env(safe-area-inset-bottom))}
+.tabs{display:grid;grid-template-columns:repeat(3,1fr);background:var(--card);border-radius:12px;padding:3px;margin-bottom:18px}
+.tabs button{border:0;background:none;color:var(--fg);font:inherit;font-size:15px;padding:8px 0;border-radius:9px}
+.tabs button.on{background:var(--bg);font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+h1{font-size:24px;margin:0 0 2px}
+.date{color:var(--hint);font-size:14px;margin:0 0 18px}
+.q{font-size:14px;color:var(--hint);margin:18px 0 8px}
+.seg{display:flex;gap:8px}
+.seg button,.chips button{flex:1;border:0;background:var(--card);color:var(--fg);font:inherit;padding:11px 0;border-radius:11px}
+.seg button.on,.chips button.on{background:var(--acc);color:var(--acc-fg)}
+.chips{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+.chips button{padding:9px 0}
+input,textarea{width:100%;border:0;background:var(--card);color:var(--fg);font:inherit;padding:12px;border-radius:11px;outline:none}
+textarea{resize:none;min-height:84px}
+input:focus,textarea:focus{box-shadow:0 0 0 2px var(--acc)}
+.task{background:var(--card);border-radius:11px;padding:12px;margin-bottom:8px}
+.task small{display:block;color:var(--hint);font-size:13px}
+.ctr{display:flex;align-items:center;justify-content:space-between;background:var(--card);border-radius:11px;padding:6px 6px 6px 12px;margin-bottom:6px}
+.ctr div{display:flex;align-items:center;gap:6px}
+.ctr button{width:40px;height:36px;border:0;border-radius:9px;background:var(--bg);color:var(--fg);font-size:20px}
+.ctr b{width:30px;text-align:center;font-variant-numeric:tabular-nums}
+.ctr small{color:var(--hint);font-size:13px;margin-left:6px}
+.big{display:flex;align-items:baseline;gap:10px;margin:4px 0 6px}
+.big b{font-size:56px;line-height:1;font-weight:700;font-variant-numeric:tabular-nums}
+.bar{margin-bottom:12px}
+.bar div:first-child{display:flex;justify-content:space-between;font-size:15px;margin-bottom:5px}
+.bar span{color:var(--hint);font-variant-numeric:tabular-nums}
+.track{height:8px;border-radius:4px;background:var(--card);overflow:hidden}
+.fill{height:100%;background:var(--acc);border-radius:4px}
+.week{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center;font-size:13px}
+.week .dot{width:14px;height:14px;border-radius:50%;margin:6px auto;border:2px solid var(--hint)}
+.week .dot.y{background:var(--acc);border-color:var(--acc)}
+.week .dot.n{border-color:var(--bad)}
+.week i{font-style:normal;color:var(--hint)}
+.legend{color:var(--hint);font-size:13px;margin-top:8px}
+#save{display:none;width:100%;margin-top:22px;border:0;border-radius:12px;padding:14px;background:var(--acc);color:var(--acc-fg);font:inherit;font-weight:600}
+#save:disabled{opacity:.4}
+.demo{color:var(--hint);font-size:13px;text-align:center;margin-top:18px}
+</style>
+</head>
+<body>
+<div class="tabs"><button data-t="m">Утро</button><button data-t="e">Вечер</button><button data-t="w">Неделя</button></div>
+<main id="view"></main>
+<button id="save">Сохранить</button>
+<p class="demo" id="demo" hidden>Пример данных. Открой приложение кнопкой в чате с ботом.</p>
+<script>
+{
+const tg = window.Telegram && Telegram.WebApp;
+const inTg = !!(tg && tg.initData !== undefined && tg.platform !== 'unknown');
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const MON = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+const WD = ['Воскресенье', 'Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота'];
+const WS = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
+const day = (iso) => { const d = new Date(iso + 'T12:00'); return WD[d.getDay()] + ', ' + d.getDate() + ' ' + MON[d.getMonth()]; };
+const hap = () => { try { tg.HapticFeedback.selectionChanged(); } catch (_) {} };
+
+// The bot puts the current state into the URL hash as base64url JSON; the hash never reaches the server.
+function readState() {
+  try {
+    const b = location.hash.slice(1).replace(/-/g, '+').replace(/_/g, '/');
+    const bytes = Uint8Array.from(atob(b + '='.repeat((4 - b.length % 4) % 4)), (c) => c.charCodeAt(0));
+    return JSON.parse(new TextDecoder().decode(bytes));
+  } catch (_) { return null; }
+}
+const S = readState() || {
+  demo: 1, tab: 'm', t: '2026-11-27', ed: '2026-11-27', s: 3, w: { v: 1, p: 2, h: 6 }, tg: { v: 3, p: 3, h: 14 },
+  days: [['2026-11-21', 1, 6, 5], ['2026-11-22', 0, 5, 6], ['2026-11-23', 1, 7, 7], ['2026-11-24', 1, 8, 6], ['2026-11-25', 1, 7, 8], ['2026-11-26', null, null, null], ['2026-11-27', 1, 7, null]],
+  m: {}, e: {}, main: 'Выбрать тему гайда',
+};
+$('#demo').hidden = !S.demo;
+
+const m = Object.assign({ plan: '' }, S.m);
+const e = Object.assign({ v: 0, p: 0, h: 0, note: '' }, S.e);
+let tab = S.tab || 'm';
+
+function seg(key, obj, opts) {
+  return '<div class="seg">' + opts.map(([v, l]) => '<button data-set="' + key + '" data-v="' + v + '" class="' + (obj[key] === v ? 'on' : '') + '">' + l + '</button>').join('') + '</div>';
+}
+function chips(key, obj) {
+  let h = '<div class="chips">';
+  for (let i = 1; i <= 10; i++) h += '<button data-set="' + key + '" data-v="' + i + '" class="' + (obj[key] === i ? 'on' : '') + '">' + i + '</button>';
+  return h + '</div>';
+}
+
+function morning() {
+  return '<h1>Доброе утро</h1><p class="date">' + day(S.t) + '</p>'
+    + '<div class="q">Лёг вчера до 00:30?</div>' + seg('b', m, [[1, 'Да'], [0, 'Нет']])
+    + '<div class="q">Энергия</div>' + chips('e', m)
+    + '<div class="q">План: главная задача первой строкой, ниже 2–3 второстепенные</div>'
+    + '<textarea id="plan" maxlength="1200" placeholder="Выбрать тему гайда&#10;Хвост по ОС&#10;Зал">' + esc(m.plan) + '</textarea>';
+}
+
+function evening() {
+  const ctr = (k, name) => '<div class="ctr"><span>' + name + '<small>за неделю ' + (S.w[k] - (S.e[k] || 0) + e[k]) + '/' + S.tg[k] + '</small></span><div><button data-c="' + k + '" data-d="-1">−</button><b>' + e[k] + '</b><button data-c="' + k + '" data-d="1">+</button></div></div>';
+  return '<h1>Как прошёл день?</h1><p class="date">' + day(S.ed) + '</p>'
+    + (S.main ? '<div class="task"><small>Главная задача</small>' + esc(S.main) + '</div>' : '<div class="q">Главная задача</div>')
+    + seg('t', e, [[2, 'Сделал'], [1, 'Частично'], [0, 'Нет']])
+    + '<div class="q">Контент сегодня</div>' + ctr('v', 'Ролики') + ctr('p', 'Посты ТГ') + ctr('h', 'Threads')
+    + '<div class="q">Энергия за день</div>' + chips('e', e)
+    + '<div class="q">Что помешало или что было важного</div>'
+    + '<textarea id="note" maxlength="1200" placeholder="Необязательно">' + esc(e.note) + '</textarea>';
+}
+
+function week() {
+  const bar = (k, name) => {
+    const v = S.w[k], g = S.tg[k];
+    return '<div class="bar"><div>' + name + '<span>' + v + ' / ' + g + '</span></div><div class="track"><div class="fill" style="width:' + Math.min(100, v / g * 100) + '%"></div></div></div>';
+  };
+  const cols = S.days.map(([d, b, me, ee]) => {
+    const wd = WS[new Date(d + 'T12:00').getDay()];
+    return '<div>' + wd + '<div class="dot ' + (b === 1 ? 'y' : b === 0 ? 'n' : '') + '"></div><i>' + (ee || me || '·') + '</i></div>';
+  }).join('');
+  const n = S.s, word = n % 10 === 1 && n % 100 !== 11 ? 'день' : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? 'дня' : 'дней';
+  return '<h1>Неделя</h1><p class="date">' + day(S.t) + '</p>'
+    + '<div class="q">Серия отбоя до 00:30</div><div class="big"><b>' + n + '</b>' + word + ' подряд</div>'
+    + '<div class="q">Контент-норма недели</div>' + bar('v', 'Ролики') + bar('p', 'Посты ТГ') + bar('h', 'Threads')
+    + '<div class="q">Последние 7 дней</div><div class="week">' + cols + '</div>'
+    + '<div class="legend">Кружок — отбой (синий — вовремя, красный — нет). Цифра — энергия.</div>';
+}
+
+function valid() {
+  return tab === 'm' ? m.b != null && m.e != null : tab === 'e' ? e.t != null && e.e != null : false;
+}
+function payload() {
+  return tab === 'm'
+    ? { k: 'm', d: S.t, b: m.b, e: m.e, plan: m.plan.trim().slice(0, 1200) }
+    : { k: 'e', d: S.ed, t: e.t, v: e.v, p: e.p, h: e.h, e: e.e, note: e.note.trim().slice(0, 1200) };
+}
+
+function syncButton() {
+  const label = tab === 'm' ? 'Сохранить утро' : 'Сохранить вечер';
+  if (inTg) {
+    if (tab === 'w') tg.MainButton.hide();
+    else tg.MainButton.setParams({ text: label, is_visible: true, is_active: valid(), color: valid() ? tg.themeParams.button_color : tg.themeParams.hint_color });
+  } else {
+    $('#save').style.display = tab === 'w' ? 'none' : 'block';
+    $('#save').textContent = label;
+    $('#save').disabled = !valid();
+  }
+}
+
+function render() {
+  document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.t === tab));
+  $('#view').innerHTML = tab === 'm' ? morning() : tab === 'e' ? evening() : week();
+  const ta = $('#plan') || $('#note');
+  if (ta) ta.addEventListener('input', () => { (tab === 'm' ? m : e)[tab === 'm' ? 'plan' : 'note'] = ta.value; });
+  syncButton();
+}
+
+document.addEventListener('click', (ev) => {
+  const b = ev.target.closest('button');
+  if (!b) return;
+  if (b.dataset.t) { tab = b.dataset.t; hap(); return render(); }
+  if (b.dataset.set) { (tab === 'm' ? m : e)[b.dataset.set] = +b.dataset.v; hap(); return render(); }
+  if (b.dataset.c) { const k = b.dataset.c; e[k] = Math.max(0, Math.min(50, e[k] + +b.dataset.d)); hap(); return render(); }
+});
+
+function save() {
+  if (!valid()) return;
+  if (!inTg) return alert('Сохранение работает только внутри Telegram.');
+  try {
+    tg.sendData(JSON.stringify(payload())); // closes the app; the bot answers in the chat
+  } catch (_) {
+    tg.showAlert('Открой приложение кнопкой под полем ввода в чате с ботом — иначе Telegram не даст отправить ответ.');
+  }
+}
+$('#save').addEventListener('click', save);
+if (inTg) { tg.ready(); tg.expand(); tg.MainButton.onClick(save); }
+render();
+}
+</script>
+</body>
+</html>
